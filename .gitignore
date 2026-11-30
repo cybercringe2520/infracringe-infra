@@ -6,3 +6,4 @@ crash.*.log
 *.tfplan
 *.tfvars
 build/
+__pycache__/

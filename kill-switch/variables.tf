@@ -31,7 +31,7 @@ variable "alert_email" {
 }
 
 variable "dry_run" {
-  description = "When true, the kill switch only logs what it would do"
+  description = "When true, the kill switch only logs what it would do. Set to true only for testing."
   type        = bool
-  default     = true
+  default     = false
 }

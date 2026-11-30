@@ -16,3 +16,10 @@ resource "aws_ecr_repository" "app" {
     encryption_type = "AES256"
   }
 }
+
+resource "aws_ecr_lifecycle_policy" "app" {
+  for_each = aws_ecr_repository.app
+
+  repository = each.value.name
+  policy     = file("${path.module}/ecr-lifecycle-policy.json")
+}

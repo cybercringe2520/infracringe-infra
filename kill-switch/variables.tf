@@ -29,3 +29,9 @@ variable "alert_email" {
     error_message = "alert_email must be a valid email address."
   }
 }
+
+variable "dry_run" {
+  description = "When true, the kill switch only logs what it would do"
+  type        = bool
+  default     = true
+}

@@ -21,3 +21,15 @@ variable "github_app_repo" {
   type        = string
   default     = "infracringe-app"
 }
+
+variable "github_owner_id" {
+  description = "Numeric GitHub ID of the owner account (part of the immutable OIDC subject)"
+  type        = string
+  default     = "231691845"
+}
+
+variable "github_app_repo_id" {
+  description = "Numeric GitHub ID of the app repository (part of the immutable OIDC subject)"
+  type        = string
+  default     = "1454279371"
+}

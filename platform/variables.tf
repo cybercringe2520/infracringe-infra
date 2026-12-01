@@ -29,3 +29,24 @@ variable "az_count" {
     error_message = "az_count must be 2 or 3 (eu-north-1 has 3 zones)."
   }
 }
+
+variable "kubernetes_version" {
+  description = "EKS Kubernetes version (from aws eks describe-cluster-versions)"
+  type        = string
+  default     = "1.37"
+
+  validation {
+    condition     = can(regex("^1\\.[0-9]+$", var.kubernetes_version))
+    error_message = "kubernetes_version must look like 1.37."
+  }
+}
+
+variable "admin_cidr" {
+  description = "Your public IP as a /32, the only address allowed to reach the EKS API"
+  type        = string
+
+  validation {
+    condition     = can(cidrnetmask(var.admin_cidr))
+    error_message = "admin_cidr must be a CIDR block, for example 203.0.113.7/32."
+  }
+}

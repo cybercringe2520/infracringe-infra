@@ -1,8 +1,8 @@
 """Cost kill switch, started by the budget alert through SNS.
 
-Scales EKS managed node groups to zero, deletes NAT gateways and stops RDS
-instances. Only resources tagged Project=<PROJECT_TAG> are touched.
-With DRY_RUN=true it only logs what it would do.
+Scales EKS managed node groups to zero, stops RDS instances, deletes NAT
+gateways and releases the Elastic IPs they leave behind. Only resources tagged
+Project=<PROJECT_TAG> are touched. With DRY_RUN=true it only logs what it would do.
 """
 
 import json
@@ -20,6 +20,8 @@ DRY_RUN = os.environ.get("DRY_RUN", "true").lower() == "true"
 eks = boto3.client("eks")
 ec2 = boto3.client("ec2")
 rds = boto3.client("rds")
+
+PROJECT_FILTER = {"Name": "tag:Project", "Values": [PROJECT]}
 
 
 def scale_eks_nodegroups():
@@ -49,23 +51,6 @@ def scale_eks_nodegroups():
     return actions
 
 
-def delete_nat_gateways():
-    actions = []
-    pages = ec2.get_paginator("describe_nat_gateways").paginate(
-        Filters=[
-            {"Name": "tag:Project", "Values": [PROJECT]},
-            {"Name": "state", "Values": ["pending", "available"]},
-        ]
-    )
-    for page in pages:
-        for nat in page["NatGateways"]:
-            nat_id = nat["NatGatewayId"]
-            actions.append(f"nat:{nat_id}")
-            if not DRY_RUN:
-                ec2.delete_nat_gateway(NatGatewayId=nat_id)
-    return actions
-
-
 def stop_rds_instances():
     actions = []
     for page in rds.get_paginator("describe_db_instances").paginate():
@@ -82,6 +67,46 @@ def stop_rds_instances():
     return actions
 
 
+def nat_gateway_ids(states):
+    ids = []
+    pages = ec2.get_paginator("describe_nat_gateways").paginate(
+        Filters=[PROJECT_FILTER, {"Name": "state", "Values": states}]
+    )
+    for page in pages:
+        ids.extend(nat["NatGatewayId"] for nat in page["NatGateways"])
+    return ids
+
+
+def delete_nat_gateways():
+    actions = []
+    for nat_id in nat_gateway_ids(["pending", "available"]):
+        actions.append(f"nat:{nat_id}")
+        if not DRY_RUN:
+            ec2.delete_nat_gateway(NatGatewayId=nat_id)
+    return actions
+
+
+def release_unattached_eips():
+    if not DRY_RUN:
+        deleting = nat_gateway_ids(["deleting"])
+        if deleting:
+            logger.info("Waiting for NAT gateways to finish deleting: %s", deleting)
+            ec2.get_waiter("nat_gateway_deleted").wait(
+                NatGatewayIds=deleting,
+                WaiterConfig={"Delay": 10, "MaxAttempts": 24},
+            )
+
+    actions = []
+    for addr in ec2.describe_addresses(Filters=[PROJECT_FILTER])["Addresses"]:
+        if "AssociationId" in addr:
+            continue
+        alloc_id = addr["AllocationId"]
+        actions.append(f"eip:{alloc_id}")
+        if not DRY_RUN:
+            ec2.release_address(AllocationId=alloc_id)
+    return actions
+
+
 def handler(event, context):
     for record in event.get("Records", []):
         logger.info("Triggered by SNS message: %s", record.get("Sns", {}).get("Subject"))
@@ -90,8 +115,9 @@ def handler(event, context):
     failed = []
     for name, step in (
         ("eks", scale_eks_nodegroups),
-        ("nat", delete_nat_gateways),
         ("rds", stop_rds_instances),
+        ("nat", delete_nat_gateways),
+        ("eip", release_unattached_eips),
     ):
         try:
             results[name] = step()

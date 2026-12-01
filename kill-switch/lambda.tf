@@ -37,9 +37,15 @@ data "aws_iam_policy_document" "kill_switch" {
     resources = ["${aws_cloudwatch_log_group.kill_switch.arn}:*"]
   }
 
+  # CHANGED: added ec2:DescribeAddresses
   statement {
-    sid       = "ListEverywhere"
-    actions   = ["eks:ListClusters", "ec2:DescribeNatGateways", "rds:DescribeDBInstances"]
+    sid = "ListEverywhere"
+    actions = [
+      "eks:ListClusters",
+      "ec2:DescribeNatGateways",
+      "ec2:DescribeAddresses",
+      "rds:DescribeDBInstances",
+    ]
     resources = ["*"]
   }
 
@@ -60,6 +66,19 @@ data "aws_iam_policy_document" "kill_switch" {
     sid       = "DeleteTaggedNatGateways"
     actions   = ["ec2:DeleteNatGateway"]
     resources = ["arn:aws:ec2:${var.region}:${local.account_id}:natgateway/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Project"
+      values   = [var.project]
+    }
+  }
+
+  # NEW: release Elastic IPs, only when tagged for this project
+  statement {
+    sid       = "ReleaseTaggedElasticIps"
+    actions   = ["ec2:ReleaseAddress"]
+    resources = ["arn:aws:ec2:${var.region}:${local.account_id}:elastic-ip/*"]
 
     condition {
       test     = "StringEquals"
@@ -94,7 +113,7 @@ resource "aws_lambda_function" "kill_switch" {
   architectures    = ["arm64"]
   filename         = data.archive_file.kill_switch.output_path
   source_code_hash = data.archive_file.kill_switch.output_base64sha256
-  timeout          = 120
+  timeout          = 300 # CHANGED: was 120; the EIP step waits for NAT deletion
   memory_size      = 128
 
   environment {

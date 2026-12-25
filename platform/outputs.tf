@@ -29,3 +29,12 @@ output "kubeconfig_command" {
 output "node_group_name" {
   value = aws_eks_node_group.default.node_group_name
 }
+
+output "db_address" {
+  value = aws_db_instance.main.address
+}
+
+output "db_secret_arn" {
+  description = "Secrets Manager secret with the RDS master username and password"
+  value       = aws_db_instance.main.master_user_secret[0].secret_arn
+}

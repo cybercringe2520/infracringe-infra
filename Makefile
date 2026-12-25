@@ -51,3 +51,4 @@ status: check-aws ## Show paid platform resources running in AWS now
 	@n=$$(aws ec2 describe-nat-gateways --filter Name=tag:Project,Values=$(PROJECT) Name=state,Values=pending,available --query 'NatGateways[].NatGatewayId' --output text); echo "NAT gateways: $${n:-none}"
 	@e=$$(aws ec2 describe-addresses --filters Name=tag:Project,Values=$(PROJECT) --query 'Addresses[].PublicIp' --output text); echo "Elastic IPs:  $${e:-none}"
 	@v=$$(aws ec2 describe-vpcs --filters Name=tag:Project,Values=$(PROJECT) --query 'Vpcs[].VpcId' --output text); echo "VPCs:         $${v:-none}"
+	@r=$$(aws rds describe-db-instances --query "DBInstances[?TagList[?Key=='Project' && Value=='$(PROJECT)']].[DBInstanceIdentifier,DBInstanceStatus]" --output text); echo "RDS:          $${r:-none}"

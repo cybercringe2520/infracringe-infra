@@ -71,3 +71,19 @@ variable "node_max_size" {
   type    = number
   default = 3
 }
+
+variable "postgres_version" {
+  description = "PostgreSQL major version; RDS picks and upgrades the minor version"
+  type        = string
+  default     = "17"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.postgres_version))
+    error_message = "postgres_version must be a major version only, for example 17."
+  }
+}
+
+variable "db_instance_class" {
+  type    = string
+  default = "db.t4g.micro"
+}

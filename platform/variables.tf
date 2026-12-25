@@ -50,3 +50,24 @@ variable "admin_cidr" {
     error_message = "admin_cidr must be a CIDR block, for example 203.0.113.7/32."
   }
 }
+
+variable "node_instance_types" {
+  description = "Graviton (arm64) instance types for the spot node group; several types make spot capacity easier to find"
+  type        = list(string)
+  default     = ["t4g.medium", "m6g.medium", "m7g.medium"]
+}
+
+variable "node_desired_size" {
+  type    = number
+  default = 2
+}
+
+variable "node_min_size" {
+  type    = number
+  default = 1
+}
+
+variable "node_max_size" {
+  type    = number
+  default = 3
+}

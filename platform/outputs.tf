@@ -25,3 +25,7 @@ output "cluster_endpoint" {
 output "kubeconfig_command" {
   value = "aws eks update-kubeconfig --name ${aws_eks_cluster.main.name} --region ${var.region} --profile infracringe --alias ${aws_eks_cluster.main.name}"
 }
+
+output "node_group_name" {
+  value = aws_eks_node_group.default.node_group_name
+}

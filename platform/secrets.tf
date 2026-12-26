@@ -25,7 +25,7 @@ data "aws_iam_policy_document" "external_secrets" {
   statement {
     sid       = "ReadRdsMasterSecret"
     actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-    resources = [aws_db_instance.main.master_user_secret[0].secret_arn]
+    resources = [aws_secretsmanager_secret.db.arn]
   }
 }
 
@@ -40,4 +40,28 @@ resource "aws_eks_pod_identity_association" "external_secrets" {
   namespace       = "external-secrets"
   service_account = "external-secrets"
   role_arn        = aws_iam_role.external_secrets.arn
+}
+
+# Stable-name secret with everything the app needs to connect.
+# The name never changes, so ESO manifests in Git can reference it directly.
+resource "aws_secretsmanager_secret" "db" {
+  name        = "${var.project}/db"
+  description = "Connection details for the ${var.project} PostgreSQL database"
+
+  # Delete immediately on make down; otherwise the name stays reserved
+  # for 7+ days and the next make up fails with "scheduled for deletion".
+  recovery_window_in_days = 0
+}
+
+resource "aws_secretsmanager_secret_version" "db" {
+  secret_id = aws_secretsmanager_secret.db.id
+
+  secret_string_wo = jsonencode({
+    username = aws_db_instance.main.username
+    password = ephemeral.random_password.db.result
+    host     = aws_db_instance.main.address
+    port     = aws_db_instance.main.port
+    dbname   = aws_db_instance.main.db_name
+  })
+  secret_string_wo_version = 1
 }

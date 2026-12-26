@@ -87,3 +87,10 @@ variable "db_instance_class" {
   type    = string
   default = "db.t4g.micro"
 }
+
+
+variable "domain_name" {
+  description = "Apex domain with the Route 53 zone created by bootstrap"
+  type        = string
+  default     = "infracringe.dev"
+}

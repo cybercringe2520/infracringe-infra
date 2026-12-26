@@ -5,6 +5,7 @@ AWS_PROFILE ?= infracringe
 export AWS_PROFILE
 
 PROJECT    := infracringe
+DOMAIN := infracringe.dev
 ACCOUNT_ID := 621422877430
 REGION     := eu-north-1
 CLUSTER    := $(PROJECT)
@@ -13,7 +14,7 @@ PLATFORM   := platform
 GITOPS_RAW   := https://raw.githubusercontent.com/cybercringe2520/infracringe-gitops/main
 ARGOCD_CHART := 10.20.14
 
-.PHONY: help setup lint check-aws check-ip up argocd down status
+.PHONY: help setup lint check-aws check-ip up argocd down status unpublish
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -53,10 +54,44 @@ argocd: check-aws ## Install ArgoCD and the root app; ArgoCD syncs everything el
 	kubectl wait --for=jsonpath='{.status.health.status}'=Healthy application/infracringe -n argocd --timeout=300s
 	kubectl get applications -n argocd
 
-down: check-aws ## Destroy everything in platform/ (VPC, EKS, nodes, RDS)
+down: check-aws ## Remove the public API (ALB, DNS record) first, then destroy everything in platform/
+	@$(MAKE) --no-print-directory unpublish
 	terraform -chdir=$(PLATFORM) init -input=false
 	terraform -chdir=$(PLATFORM) destroy
 	@$(MAKE) --no-print-directory status
+	@l=$$(aws elbv2 describe-load-balancers --query "LoadBalancers[?starts_with(LoadBalancerName, 'k8s-')].LoadBalancerName" --output text); echo "Load balancers: $${l:-none}"
+
+# The ALB, its security groups and the api.<domain> record are created by controllers
+# inside the cluster, not by Terraform. Delete the Gateway while the controllers still run,
+# or the ALB keeps costing money and its security groups block the VPC deletion.
+unpublish: check-aws ## Delete the Gateway so the ALB and the DNS record go away before destroy
+	@if kubectl --context $(CLUSTER) get namespace argocd >/dev/null 2>&1; then \
+	  echo "Stopping ArgoCD auto-sync so it does not recreate the Gateway"; \
+	  kubectl --context $(CLUSTER) -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'; \
+	  kubectl --context $(CLUSTER) -n argocd patch application infracringe --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'; \
+	  kubectl --context $(CLUSTER) delete httproute,gateway --all -n infracringe --ignore-not-found --wait --timeout=5m; \
+	else \
+	  echo "Cluster not reachable, skipping Gateway deletion"; \
+	fi
+	@echo "Waiting for load balancers to be deleted..."
+	@for i in $$(seq 1 30); do \
+	  l=$$(aws elbv2 describe-load-balancers --query "LoadBalancers[?starts_with(LoadBalancerName, 'k8s-')].LoadBalancerArn" --output text); \
+	  if [ -z "$$l" ]; then echo "No load balancers left"; exit 0; fi; \
+	  sleep 10; \
+	done; \
+	echo "ERROR: a load balancer still exists after 5 minutes; check it before running destroy"; exit 1
+	@echo "Waiting for ExternalDNS to remove api.$(DOMAIN)..."
+	@z=$$(aws route53 list-hosted-zones-by-name --dns-name $(DOMAIN) --query "HostedZones[0].Id" --output text); \
+	for i in $$(seq 1 18); do \
+	  r=$$(aws route53 list-resource-record-sets --hosted-zone-id $$z --query "ResourceRecordSets[?Name==\`api.$(DOMAIN).\`].Type" --output text); \
+	  if [ -z "$$r" ]; then echo "DNS record removed"; exit 0; fi; \
+	  sleep 10; \
+	done; \
+	echo "WARNING: api.$(DOMAIN) is still in Route 53 ($$r); ExternalDNS will update it on the next make up"
+	@for sg in $$(aws ec2 describe-security-groups --filters Name=tag:elbv2.k8s.aws/cluster,Values=$(CLUSTER) --query "SecurityGroups[].GroupId" --output text); do \
+	  echo "Deleting leftover load balancer security group $$sg"; \
+	  aws ec2 delete-security-group --group-id $$sg || true; \
+	done
 
 status: check-aws ## Show paid platform resources running in AWS now
 	@c=$$(aws eks list-clusters --query 'clusters' --output text); echo "EKS clusters: $${c:-none}"

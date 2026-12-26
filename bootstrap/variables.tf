@@ -33,3 +33,14 @@ variable "github_app_repo_id" {
   type        = string
   default     = "1454279371"
 }
+
+variable "domain_name" {
+  description = "Apex domain of the site, registered at Porkbun and delegated to Route 53"
+  type        = string
+  default     = "infracringe.dev"
+
+  validation {
+    condition     = can(regex("^[a-z0-9-]+\\.[a-z]+$", var.domain_name))
+    error_message = "domain_name must be an apex domain such as infracringe.dev."
+  }
+}

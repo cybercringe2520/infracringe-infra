@@ -54,7 +54,7 @@ variable "admin_cidr" {
 variable "node_instance_types" {
   description = "Graviton (arm64) instance types for the spot node group; several types make spot capacity easier to find"
   type        = list(string)
-  default     = ["t4g.medium", "m6g.medium", "m7g.medium"]
+  default     = ["t4g.medium", "t4g.large"]
 }
 
 variable "node_desired_size" {

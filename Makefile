@@ -10,7 +10,10 @@ REGION     := eu-north-1
 CLUSTER    := $(PROJECT)
 PLATFORM   := platform
 
-.PHONY: help setup lint check-aws check-ip up down status
+GITOPS_RAW   := https://raw.githubusercontent.com/cybercringe2520/infracringe-gitops/main
+ARGOCD_CHART := 10.20.14
+
+.PHONY: help setup lint check-aws check-ip up argocd down status
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -33,14 +36,24 @@ check-ip: ## Check your public IP matches admin_cidr for the EKS API
 	if grep -q "\"$$ip/32\"" $(PLATFORM)/terraform.tfvars; then echo "IP OK: $$ip"; \
 	else echo "Your IP is $$ip, but $(PLATFORM)/terraform.tfvars has:"; grep admin_cidr $(PLATFORM)/terraform.tfvars; exit 1; fi
 
-up: check-aws check-ip ## Create VPC, EKS and nodes, then connect kubectl
+up: check-aws check-ip ## Create VPC, EKS, nodes and RDS, connect kubectl, then install ArgoCD
 	terraform -chdir=$(PLATFORM) init -input=false
 	terraform -chdir=$(PLATFORM) apply
 	aws eks update-kubeconfig --name $(CLUSTER) --region $(REGION) --profile $(AWS_PROFILE) --alias $(CLUSTER)
 	kubectl wait --for=condition=Ready nodes --all --timeout=300s
 	kubectl get nodes -L kubernetes.io/arch,node.kubernetes.io/instance-type,eks.amazonaws.com/capacityType
+	@$(MAKE) --no-print-directory argocd
 
-down: check-aws ## Destroy everything in platform/ (VPC, EKS, nodes)
+argocd: check-aws ## Install ArgoCD and the root app; ArgoCD syncs everything else from Git
+	helm repo add argo https://argoproj.github.io/argo-helm --force-update
+	helm upgrade --install argocd argo/argo-cd --namespace argocd --create-namespace --version $(ARGOCD_CHART) -f $(GITOPS_RAW)/argocd/values.yaml --wait
+	kubectl apply -f $(GITOPS_RAW)/argocd/root.yaml
+	kubectl wait --for=create application/infracringe -n argocd --timeout=300s
+	kubectl wait --for=jsonpath='{.status.sync.status}'=Synced application/infracringe -n argocd --timeout=900s
+	kubectl wait --for=jsonpath='{.status.health.status}'=Healthy application/infracringe -n argocd --timeout=300s
+	kubectl get applications -n argocd
+
+down: check-aws ## Destroy everything in platform/ (VPC, EKS, nodes, RDS)
 	terraform -chdir=$(PLATFORM) init -input=false
 	terraform -chdir=$(PLATFORM) destroy
 	@$(MAKE) --no-print-directory status

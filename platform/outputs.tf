@@ -34,7 +34,7 @@ output "db_address" {
   value = aws_db_instance.main.address
 }
 
-output "db_secret_arn" {
-  description = "Secrets Manager secret with the RDS master username and password"
-  value       = aws_db_instance.main.master_user_secret[0].secret_arn
+output "db_secret_name" {
+  description = "Stable Secrets Manager name with the database connection details"
+  value       = aws_secretsmanager_secret.db.name
 }

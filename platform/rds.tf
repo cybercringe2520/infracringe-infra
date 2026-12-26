@@ -1,3 +1,11 @@
+# Generated on every plan/apply and never stored in state or plan files.
+# RDS forbids / @ " and space in master passwords, so they are excluded.
+ephemeral "random_password" "db" {
+  length           = 32
+  special          = true
+  override_special = "!#%*()-_=+[]{}<>:?"
+}
+
 resource "aws_db_subnet_group" "main" {
   name       = "${var.project}-db"
   subnet_ids = [for s in aws_subnet.private : s.id]
@@ -28,9 +36,10 @@ resource "aws_db_instance" "main" {
   storage_type      = "gp3"
   storage_encrypted = true
 
-  db_name                     = var.project
-  username                    = var.project
-  manage_master_user_password = true
+  db_name             = var.project
+  username            = var.project
+  password_wo         = ephemeral.random_password.db.result
+  password_wo_version = 1
 
   db_subnet_group_name   = aws_db_subnet_group.main.name
   vpc_security_group_ids = [aws_security_group.db.id]
